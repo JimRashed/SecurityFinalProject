@@ -1,49 +1,175 @@
-# This is a sample Python script.
-import sys
-
-from scapy.all import *
+import argparse
+import ipaddress
 import socket
+import sys
+from datetime import datetime
+from functools import lru_cache
+from scapy.all import IP, IPv6, TCP, UDP, ICMP, get_if_list, sniff, wrpcap
 
 
-def show_usage_and_exit():
-    print("Usage: python sniffer.py <interface> [count=100]")
-    print("Example: python sniffer.py Ethernet 50")
-    print("Example: python sniffer.py Ethernet")
-    sys.exit(1)
+@lru_cache(maxsize=1024)
+def reverse_dns_lookup(ip_addr: str) -> tuple[str | None, str | None]:
+    """Perform a cached reverse DNS lookup for an IP address."""
+    try:
+        ip_obj = ipaddress.ip_address(ip_addr)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_multicast:
+            return None, "Private/Local IP"
+    except ValueError:
+        return None, "Invalid IP"
+
+    try:
+        hostname, _, _ = socket.gethostbyaddr(ip_addr)
+        return hostname, None
+    except (socket.herror, socket.gaierror) as e:
+        return None, str(e)
 
 
-def ResolveDestinationHostNames(packets):
-     for packet in packets:
-             destination = ""
-             error = None
-             try:        
-                 destination = socket.gethostbyaddr(packet[IP].dst);
-             except socket.herror as e:
-                      error = (e)
-             finally:
-                   if (error):
-                         print(f"Error: {error} (probably private)")
-                   else:
-                         print(f"Destination IP: {destination[2]} - DNS Lookup result: {destination[0]}");
+def format_transport_info(packet) -> str:
+    """Extract protocol and port details from a packet."""
+    if packet.haslayer(TCP):
+        return f"TCP {packet[TCP].sport} -> {packet[TCP].dport}"
+    if packet.haslayer(UDP):
+        return f"UDP {packet[UDP].sport} -> {packet[UDP].dport}"
+    if packet.haslayer(ICMP):
+        return f"ICMP (type={packet[ICMP].type})"
+    return "Other"
 
 
-if __name__ == '__main__':
-    # Check for correct argument count
-    if len(sys.argv) != 2 and len(sys.argv) != 3:
-        show_usage_and_exit()
+def process_packet(packet, args) -> None:
+    """Callback executed for each captured packet."""
+    if packet.haslayer(IP):
+        src_ip = packet[IP].src
+        dst_ip = packet[IP].dst
+    elif packet.haslayer(IPv6):
+        src_ip = packet[IPv6].src
+        dst_ip = packet[IPv6].dst
+    else:
+        return
+
+    hostname, error = reverse_dns_lookup(dst_ip)
+
+    if error and args.ignore_unresolved:
+        return
+
+    timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+    transport = format_transport_info(packet)
+    dns_display = hostname if hostname else f"Unresolved ({error})"
+
+    if args.verbose:
+        print(
+            f"[{timestamp}] {src_ip} -> {dst_ip} | {transport} | "
+            f"Size: {len(packet)}B | DNS: {dns_display}"
+        )
+    else:
+        print(f"[{timestamp}] {dst_ip:<15} | {transport:<18} | DNS: {dns_display}")
 
 
-    # Parse given arguments
-    interface = sys.argv[1].strip()
-    if (len(sys.argv) == 3):
-        count = int(sys.argv[2])
-        try:
-            if (count):
-                print(f"Beginning packet sniff for {interface}...")
-                packets = sniff(iface =interface, prn=lambda packets: ResolveDestinationHostNames(packets))
-            else:
-                print(f"Beginning packet sniff for {interface}...")
-                packets = sniff(iface =interface, count=count, prn=lambda packets: ResolveDestinationHostNames(packets))
-        except:
-            print("Error occurred while resolving destination host names.")
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Network packet sniffer with cached reverse DNS resolution.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
 
+    parser.add_argument(
+        "-i", "--interface",
+        help="Network interface to sniff on (e.g., eth0, Ethernet, Wi-Fi).",
+    )
+    parser.add_argument(
+        "-l", "--list-interfaces",
+        action="store_true",
+        help="List all available network interfaces and exit.",
+    )
+    parser.add_argument(
+        "-c", "--count",
+        type=int,
+        default=0,
+        help="Number of packets to capture (0 = unlimited until Ctrl+C).",
+    )
+    parser.add_argument(
+        "-t", "--timeout",
+        type=int,
+        default=None,
+        help="Stop sniffing after N seconds.",
+    )
+    parser.add_argument(
+        "-f", "--filter",
+        type=str,
+        default="",
+        help='Berkeley Packet Filter (BPF) string (e.g., "tcp port 443", "udp", "host 8.8.8.8").',
+    )
+    parser.add_argument(
+        "-o", "--output",
+        type=str,
+        default=None,
+        help="Save captured packets to a .pcap file (e.g., capture.pcap).",
+    )
+    parser.add_argument(
+        "--ignore-unresolved",
+        action="store_true",
+        help="Hide packets whose destination IP is private or fails DNS lookup.",
+    )
+    parser.add_argument(
+        "-v", "--verbose",
+        action="store_true",
+        help="Display source IP and packet byte size.",
+    )
+    parser.add_argument(
+        "--dns-timeout",
+        type=float,
+        default=1.0,
+        help="Timeout in seconds for reverse DNS queries.",
+    )
+
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_arguments()
+
+    if args.list_interfaces:
+        print("Available network interfaces:")
+        for iface in get_if_list():
+            print(f"  - {iface}")
+        sys.exit(0)
+
+    if not args.interface:
+        print("Error: --interface (-i) is required unless using --list-interfaces.\n")
+        sys.exit(1)
+
+    socket.setdefaulttimeout(args.dns_timeout)
+
+    print(f"[*] Starting capture on interface: {args.interface}")
+    if args.filter:
+        print(f"[*] BPF Filter: '{args.filter}'")
+    if args.count > 0:
+        print(f"[*] Packet limit: {args.count}")
+    if args.timeout:
+        print(f"[*] Timeout: {args.timeout}s")
+    print("[*] Press Ctrl+C to stop.\n")
+
+    try:
+        packets = sniff(
+            iface=args.interface,
+            count=args.count,
+            timeout=args.timeout,
+            filter=args.filter,
+            store=bool(args.output),  # Only keep packets in RAM if saving to PCAP
+            prn=lambda pkt: process_packet(pkt, args),
+        )
+
+        if args.output and packets:
+            wrpcap(args.output, packets)
+            print(f"\n[+] Saved {len(packets)} packets to '{args.output}'.")
+
+    except PermissionError:
+        print("\n[!] Permission denied: Packet sniffing requires root/Administrator privileges.")
+        sys.exit(1)
+    except OSError as e:
+        print(f"\n[!] Interface or filter error: {e}")
+        sys.exit(1)
+    except KeyboardInterrupt:
+        print("\n[*] Capture stopped by user.")
+
+
+if __name__ == "__main__":
+    main()
