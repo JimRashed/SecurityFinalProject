@@ -4,7 +4,7 @@ import socket
 import sys
 from datetime import datetime
 from functools import lru_cache
-from scapy.all import IP, IPv6, TCP, UDP, ICMP, get_if_list, sniff, wrpcap
+from scapy.all import *
 
 
 @lru_cache(maxsize=1024)
