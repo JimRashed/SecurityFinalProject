@@ -46,22 +46,23 @@ def process_packet(packet, args) -> None:
     else:
         return
 
-    hostname, error = reverse_dns_lookup(dst_ip)
-
-    if error and args.ignore_unresolved:
-        return
+    dns_suffix = ""
+    if not args.ignore_dns:
+        hostname, error = reverse_dns_lookup(dst_ip)
+        if error and args.ignore_unresolved:
+            return
+        dns_display = hostname if hostname else f"Unresolved ({error})"
+        dns_suffix = f" | DNS: {dns_display}"
 
     timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
     transport = format_transport_info(packet)
-    dns_display = hostname if hostname else f"Unresolved ({error})"
-
     if args.verbose:
         print(
             f"[{timestamp}] {src_ip} -> {dst_ip} | {transport} | "
-            f"Size: {len(packet)}B | DNS: {dns_display}"
+            f"Size: {len(packet)}B{dns_suffix}"
         )
     else:
-        print(f"[{timestamp}] {dst_ip:<15} | {transport:<18} | DNS: {dns_display}")
+        print(f"[{timestamp}] {dst_ip:<15} | {transport:<18}{dns_suffix}".rstrip())
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -103,10 +104,16 @@ def parse_arguments() -> argparse.Namespace:
         default=None,
         help="Save captured packets to a .pcap file (e.g., capture.pcap).",
     )
-    parser.add_argument(
+    dns_display_options = parser.add_mutually_exclusive_group()
+    dns_display_options.add_argument(
+        "--ignore-dns",
+        action="store_true",
+        help="Skip reverse DNS lookups and omit DNS from terminal output.",
+    )
+    dns_display_options.add_argument(
         "--ignore-unresolved",
         action="store_true",
-        help="Hide packets whose destination IP is private or fails DNS lookup.",
+        help="Hide terminal rows with no destination hostname.",
     )
     parser.add_argument(
         "-v", "--verbose",
@@ -117,7 +124,7 @@ def parse_arguments() -> argparse.Namespace:
         "--dns-timeout",
         type=float,
         default=1.0,
-        help="Timeout in seconds for reverse DNS queries.",
+        help="Default timeout for new sockets in seconds. The OS resolver may take longer.",
     )
 
     return parser.parse_args()
