@@ -130,13 +130,27 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def list_interfaces() -> None:
+    """Print interfaces by friendly name (e.g. "Wi-Fi") rather than raw device IDs."""
+    ifaces = sorted(conf.ifaces.values(), key=lambda i: i.name.lower())
+    if not ifaces:
+        print("No network interfaces found.")
+        return
+
+    name_width = max(len("Name"), *(len(i.name) for i in ifaces))
+    ip_width = max(len("IP"), *(len(i.ip or "-") for i in ifaces))
+    print("Available network interfaces (use the Name with -i):\n")
+    print(f"  {'Name':<{name_width}}  {'IP':<{ip_width}}  Description")
+    print(f"  {'-' * name_width}  {'-' * ip_width}  {'-' * 11}")
+    for iface in ifaces:
+        print(f"  {iface.name:<{name_width}}  {iface.ip or '-':<{ip_width}}  {iface.description or ''}")
+
+
 def main() -> None:
     args = parse_arguments()
 
     if args.list_interfaces:
-        print("Available network interfaces:")
-        for iface in get_if_list():
-            print(f"  - {iface}")
+        list_interfaces()
         sys.exit(0)
 
     if not args.interface:
