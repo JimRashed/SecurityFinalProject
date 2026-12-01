@@ -92,6 +92,10 @@ curl.exe -s -o NUL https://example.com -o NUL https://www.wikipedia.org
 
 Rows appear without the `DNS:` field, and the script prints `Saved N packets to 'capture.pcap'` when it finishes. Open `capture.pcap` in Wireshark to confirm the saved packets.
 
+## Flowchart of script operation
+
+![Flowchart](./mermaid-diagram.png)
+
 ## Windows demo
 
 Run these commands in the first terminal. Replace `<loopback interface>` with the exact loopback entry from the interface list, which may contain `NPF_Loopback`. [Npcap loopback reference](https://npcap.com/guide/npcap-devguide.html#for-software-that-uses-npcap-loopback-feature)
