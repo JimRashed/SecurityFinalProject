@@ -38,6 +38,13 @@ Replace `<interface>` with the exact name returned by the interface list. Keep q
 
 Capture stops at the first limit reached or when you press Ctrl+C.
 
+## Flowchart of script operation
+
+![Flowchart](./mermaid-diagram.png)
+
+
+
+
 ## Windows demo
 
 Run these commands in the first terminal. Replace `<loopback interface>` with the exact loopback entry from the interface list, which may contain `NPF_Loopback`. [Npcap loopback reference](https://npcap.com/guide/npcap-devguide.html#for-software-that-uses-npcap-loopback-feature)
