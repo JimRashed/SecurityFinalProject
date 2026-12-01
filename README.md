@@ -38,6 +38,60 @@ Replace `<interface>` with the exact name returned by the interface list. Keep q
 
 Capture stops at the first limit reached or when you press Ctrl+C.
 
+## Feature walkthrough
+
+Each step below tests one feature. Replace `<interface>` with an active interface name from `python sniffer.py -l`, such as `"Wi-Fi"` or `"Ethernet"`. Start the sniffer in one terminal, then run the step's `curl` command in a second terminal while the capture is running to generate traffic.
+
+Use `curl.exe` rather than `curl` in Windows PowerShell, where `curl` is an alias for `Invoke-WebRequest`. On Linux or macOS, use `curl` and replace `NUL` with `/dev/null`.
+
+### 1. Capture and filter
+
+Choose an interface, apply a filter, and set a packet or time limit.
+
+```powershell
+python sniffer.py -i "<interface>" -f "tcp port 443" -c 10 -t 30
+```
+
+Test it from a second terminal by making an HTTPS request:
+
+```powershell
+curl.exe -s -o NUL https://example.com
+```
+
+Only HTTPS traffic (TCP port 443) is shown. The capture stops after 10 packets or 30 seconds, whichever comes first.
+
+### 2. Read the packet summary
+
+See IP addresses, TCP or UDP ports, and ICMP types. Verbose mode adds the source address and packet size.
+
+```powershell
+python sniffer.py -i "<interface>" -c 15 -t 30 -v
+```
+
+Test it from a second terminal by making a plain HTTP request:
+
+```powershell
+curl.exe -s -o NUL http://example.com
+```
+
+Each row shows the source and destination IPs, the protocol with ports (for example `TCP 51234 -> 80`), and the size in bytes. The DNS lookup curl makes first may also appear as `UDP ... -> 53`. To see ICMP types as well, run `ping 8.8.8.8` during the capture: type 8 is an echo request and type 0 is an echo reply.
+
+### 3. Skip lookups or save a capture
+
+Use `--ignore-dns` to skip reverse DNS in the terminal. Use `-o` to save captured packets to a PCAP file.
+
+```powershell
+python sniffer.py -i "<interface>" -c 20 -t 30 --ignore-dns -o capture.pcap
+```
+
+Test it from a second terminal by making a few requests:
+
+```powershell
+curl.exe -s -o NUL https://example.com -o NUL https://www.wikipedia.org
+```
+
+Rows appear without the `DNS:` field, and the script prints `Saved N packets to 'capture.pcap'` when it finishes. Open `capture.pcap` in Wireshark to confirm the saved packets.
+
 ## Windows demo
 
 Run these commands in the first terminal. Replace `<loopback interface>` with the exact loopback entry from the interface list, which may contain `NPF_Loopback`. [Npcap loopback reference](https://npcap.com/guide/npcap-devguide.html#for-software-that-uses-npcap-loopback-feature)
